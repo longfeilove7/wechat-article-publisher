@@ -881,6 +881,17 @@ w = get_weather('沈阳')
 
 ## 安全与 Git 推送
 
+### ⚠️ 推送完整 Skill 到 GitHub（2026-06-17 教训）
+
+**用户多次纠正**：
+- "完整的skill" = 整个目录（SKILL.md + scripts/ + references/ + assets/），不是只推 scripts/
+- "你别把我现在用的skill功能影响了" = 必须复制到新目录操作，不能在原目录动 .git
+- "代码库里面有没有敏感信息啊" = 推送前必须扫描并排除 config.json 等凭据文件
+
+**正确流程**：复制到临时目录 → 删除子目录.git → 删除敏感文件 → 创建.gitignore + config.json.example → 初始化git → 推送
+
+**详见**：`references/git-push-security-checklist.md`（含完整命令和检查清单）
+
 ### ⚠️ 推送到 GitHub 前必须检查敏感信息（2026-06-17 教训）
 
 **问题**：`config.json` 包含微信 AppID 和 Secret，`delete_drafts.py` 等辅助脚本也可能硬编码凭据。直接推送到公开仓库会泄露密钥。
@@ -926,6 +937,8 @@ if not APP_ID or not APP_SECRET:
 ```
 
 **Git 仓库结构注意**：skill 的 `.git` 可能在 `scripts/` 子目录下而非 skill 根目录。如果要推送整个 skill 目录，需要在根目录重新 `git init`。
+
+**详见**：`references/git-push-security-checklist.md`
 
 ## 常见问题
 
@@ -1223,4 +1236,5 @@ import argparse
 | `references/wordpress-dual-publish.md` | WordPress 双发布详细流程 |
 | `references/technical-documentation-translation.md` | 技术文档翻译发布工作流（批量获取→并行翻译→系列发布） |
 | `references/title-rules.md` | 标题字符限制与可用/禁用 emoji 完整规则 |
+| `references/git-push-security-checklist.md` | Git 推送安全检查清单（凭据扫描、.gitignore、硬编码修复、SSH vs Token） |
 | `references/automated-series-playbook.md` | 定时发布架构 |
