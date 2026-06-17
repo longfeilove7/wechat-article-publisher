@@ -1,2 +1,19 @@
+# 缓存文件
 __pycache__/
 *.pyc
+*.pyo
+.image_cache.json
+
+# 临时生成的预览文件
+*-wechat-preview.html
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# 系统文件
+.DS_Store
+Thumbs.db
