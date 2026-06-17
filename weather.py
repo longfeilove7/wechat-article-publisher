@@ -7,6 +7,7 @@ import base64
 import json
 import re
 import urllib.request
+import urllib.parse
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
@@ -36,8 +37,11 @@ def get_weather(city: str = None) -> Dict:
         {
             "condition": "sunny" | "cloudy" | "rainy" | "snowy" | "foggy" | "stormy",
             "temp": int,  # 当前温度
+            "temp_min": int,  # 最低温度
+            "temp_max": int,  # 最高温度
             "description": str,  # 天气描述
             "icon": str,  # 天气emoji
+            "city": str,  # 城市名
         }
     """
     try:
@@ -46,7 +50,8 @@ def get_weather(city: str = None) -> Dict:
             from auto_location import get_auto_city
             city = get_auto_city()
         
-        url = f"https://wttr.in/{city}?format=j1"
+        encoded_city = urllib.parse.quote(city, safe='')
+        url = f"https://wttr.in/{encoded_city}?format=j1"
         req = urllib.request.Request(url, headers={"User-Agent": "curl/7.68.0"})
         with urllib.request.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read().decode())
@@ -54,6 +59,11 @@ def get_weather(city: str = None) -> Dict:
         current = data.get("current_condition", [{}])[0]
         temp = int(current.get("temp_C", 20))
         weather_code = int(current.get("weatherCode", 1000))
+        
+        # 从 forecast 获取最低/最高温度
+        forecast = data.get("weather", [{}])[0]
+        temp_min = int(forecast.get("mintempC", temp))
+        temp_max = int(forecast.get("maxtempC", temp))
         
         # 映射天气代码到通用条件
         condition = _map_weather_code(weather_code)
@@ -64,6 +74,8 @@ def get_weather(city: str = None) -> Dict:
         return {
             "condition": condition,
             "temp": temp,
+            "temp_min": temp_min,
+            "temp_max": temp_max,
             "description": desc_cn,
             "icon": icon,
             "city": city,
@@ -73,6 +85,8 @@ def get_weather(city: str = None) -> Dict:
         return {
             "condition": "sunny",
             "temp": 22,
+            "temp_min": 18,
+            "temp_max": 26,
             "description": "晴",
             "icon": "☀️",
             "city": city or "",
@@ -486,11 +500,18 @@ def generate_weather_banner(weather: Dict, palette: Dict, city: str = "") -> str
     """
     condition = weather.get("condition", "sunny")
     temp = weather.get("temp", 22)
+    temp_min = weather.get("temp_min", temp)
+    temp_max = weather.get("temp_max", temp)
     desc = weather.get("description", "晴")
     icon = weather.get("icon", "☀️")
     if not city:
         city = weather.get("city", "")
     city_prefix = f"{city} · " if city else ""
+    # 温度范围显示：如果最低/最高温度不同则显示范围，否则只显示当前温度
+    if temp_min != temp_max:
+        temp_display = f"{temp_min}°C ~ {temp_max}°C"
+    else:
+        temp_display = f"{temp}°C"
     primary = palette.get("primary", "#4a90d9")
     icon_html = f'<span style="font-size:40px;line-height:1;">{icon}</span>'
     gradient = palette.get("gradient", ["#4a90d9", "#7ec8e3", "#87ceeb"])
@@ -504,7 +525,7 @@ def generate_weather_banner(weather: Dict, palette: Dict, city: str = "") -> str
 <div style="margin:0 auto 10px;">{icon_html}</div>
 <div style="position:absolute;top:35px;left:10%;width:70px;height:28px;background:#fff;border-radius:20px;opacity:0.7;"></div>
 <div style="position:absolute;top:28px;left:18%;width:50px;height:22px;background:#fff;border-radius:20px;opacity:0.5;"></div>
-<p style="margin:0.3em 0 0;font-size:14px;color:#2c3e50;text-indent:0;letter-spacing:1px;">{city_prefix}{desc} · {temp}°C</p>
+<p style="margin:0.3em 0 0;font-size:14px;color:#2c3e50;text-indent:0;letter-spacing:1px;">{city_prefix}{desc} · {temp_display}</p>
 <p style="margin:0.2em 0 0;font-size:11px;color:#5d6d7e;text-indent:0;">☀ 今日天气晴朗，适合学习</p>
 </div></section>
 <style>@keyframes sunny-pulse {{ 0%,100% {{ transform:translate(-50%,-50%) scale(1); opacity:0.5; }} 50% {{ transform:translate(-50%,-50%) scale(1.2); opacity:0.8; }} }}</style>'''
@@ -515,7 +536,7 @@ def generate_weather_banner(weather: Dict, palette: Dict, city: str = "") -> str
 <div style="background:linear-gradient(180deg,#4a5568 0%,#718096 30%,#a0aec0 60%,#cbd5e0 100%);padding:2.5em 1.5em 2em;text-align:center;position:relative;min-height:140px;">
 <p style="margin:0 0 0.8em;font-size:14px;color:rgba(255,255,255,0.95);font-weight:600;text-align:center;text-indent:0;letter-spacing:0.5px;position:relative;z-index:1;">👆 点击上方蓝字关注我，获取更多干货</p>
 <div style="margin:0 auto 10px;">{icon_html}</div>
-<p style="margin:0.3em 0 0;font-size:14px;color:rgba(255,255,255,0.95);text-indent:0;position:relative;z-index:1;">{city_prefix}{desc} · {temp}°C</p>
+<p style="margin:0.3em 0 0;font-size:14px;color:rgba(255,255,255,0.95);text-indent:0;position:relative;z-index:1;">{city_prefix}{desc} · {temp_display}</p>
 <p style="margin:0.2em 0 0;font-size:11px;color:rgba(255,255,255,0.85);text-indent:0;position:relative;z-index:1;">🌧 雨天读书日，AI学习不打烊</p>
 </div></section>'''
 
@@ -525,7 +546,7 @@ def generate_weather_banner(weather: Dict, palette: Dict, city: str = "") -> str
 <div style="background:linear-gradient(180deg,#e8f0fe 0%,#d6e4f7 30%,#c8d8ef 50%,#f0f4fa 100%);padding:2.5em 1.5em 2em;text-align:center;position:relative;min-height:140px;">
 <p style="margin:0 0 0.8em;font-size:14px;color:#2c3e50;font-weight:600;text-align:center;text-indent:0;letter-spacing:0.5px;position:relative;z-index:1;">👆 点击上方蓝字关注我，获取更多干货</p>
 <div style="margin:0 auto 10px;">{icon_html}</div>
-<p style="margin:0.3em 0 0;font-size:14px;color:#34495e;text-indent:0;position:relative;z-index:1;">{city_prefix}{desc} · {temp}°C</p>
+<p style="margin:0.3em 0 0;font-size:14px;color:#34495e;text-indent:0;position:relative;z-index:1;">{city_prefix}{desc} · {temp_display}</p>
 <p style="margin:0.2em 0 0;font-size:11px;color:#5d6d7e;text-indent:0;position:relative;z-index:1;">❄ 雪落无声，代码有痕</p>
 </div></section>'''
 
@@ -539,7 +560,7 @@ def generate_weather_banner(weather: Dict, palette: Dict, city: str = "") -> str
 <div style="position:absolute;top:45px;right:8%;width:80px;height:30px;background:rgba(255,255,255,0.5);border-radius:20px;z-index:0;"></div>
 <div style="position:absolute;top:40px;right:15%;width:55px;height:22px;background:rgba(255,255,255,0.35);border-radius:20px;z-index:0;"></div>
 <div style="margin:0 auto 10px;position:relative;z-index:1;">{icon_html}</div>
-<p style="margin:0.3em 0 0;font-size:14px;color:#34495e;text-indent:0;position:relative;z-index:1;">{city_prefix}{desc} · {temp}°C</p>
+<p style="margin:0.3em 0 0;font-size:14px;color:#34495e;text-indent:0;position:relative;z-index:1;">{city_prefix}{desc} · {temp_display}</p>
 <p style="margin:0.2em 0 0;font-size:11px;color:#5d6d7e;text-indent:0;position:relative;z-index:1;">⛅ 多云转晴，心情正好</p>
 </div></section>'''
 
@@ -551,7 +572,7 @@ def generate_weather_banner(weather: Dict, palette: Dict, city: str = "") -> str
 <div style="position:absolute;top:30px;left:0;right:0;height:40px;background:linear-gradient(180deg,transparent,rgba(200,200,200,0.3),transparent);"></div>
 <div style="position:absolute;top:60px;left:0;right:0;height:30px;background:linear-gradient(180deg,transparent,rgba(190,190,190,0.2),transparent);"></div>
 <div style="margin:0 auto 10px;">{icon_html}</div>
-<p style="margin:0.3em 0 0;font-size:14px;color:#34495e;text-indent:0;position:relative;z-index:1;">{city_prefix}{desc} · {temp}°C</p>
+<p style="margin:0.3em 0 0;font-size:14px;color:#34495e;text-indent:0;position:relative;z-index:1;">{city_prefix}{desc} · {temp_display}</p>
 <p style="margin:0.2em 0 0;font-size:11px;color:#5d6d7e;text-indent:0;position:relative;z-index:1;">🌫 雾里看花，不如代码看真</p>
 </div></section>'''
 
@@ -563,7 +584,7 @@ def generate_weather_banner(weather: Dict, palette: Dict, city: str = "") -> str
 <p style="margin:0 0 0.8em;font-size:14px;color:rgba(255,255,255,0.95);font-weight:600;text-align:center;text-indent:0;letter-spacing:0.5px;position:relative;z-index:1;">👆 点击上方蓝字关注我，获取更多干货</p>
 <div style="position:absolute;top:0;left:0;right:0;bottom:0;background:radial-gradient(ellipse at 60% 20%,{flash_rgba},transparent 60%);"></div>
 <div style="margin:0 auto 10px;">{icon_html}</div>
-<p style="margin:0.3em 0 0;font-size:14px;color:rgba(255,255,255,0.95);text-indent:0;position:relative;z-index:1;">{city_prefix}{desc} · {temp}°C</p>
+<p style="margin:0.3em 0 0;font-size:14px;color:rgba(255,255,255,0.95);text-indent:0;position:relative;z-index:1;">{city_prefix}{desc} · {temp_display}</p>
 <p style="margin:0.2em 0 0;font-size:11px;color:rgba(255,255,255,0.75);text-indent:0;position:relative;z-index:1;">⛈ 风雨无阻，学习不止</p>
 </div></section>'''
 
@@ -573,7 +594,7 @@ def generate_weather_banner(weather: Dict, palette: Dict, city: str = "") -> str
 <div style="background:linear-gradient(135deg,{gradient_str});padding:2em 1.5em;text-align:center;">
 <p style="margin:0 0 0.8em;font-size:14px;color:rgba(255,255,255,0.95);font-weight:600;text-align:center;text-indent:0;letter-spacing:0.5px;position:relative;z-index:1;">👆 点击上方蓝字关注我，获取更多干货</p>
 <p style="margin:0;font-size:40px;line-height:1;text-indent:0;">{icon}</p>
-<p style="margin:0.3em 0 0;font-size:14px;color:rgba(255,255,255,0.9);text-indent:0;">{city_prefix}{desc} · {temp}°C</p>
+<p style="margin:0.3em 0 0;font-size:14px;color:rgba(255,255,255,0.9);text-indent:0;">{city_prefix}{desc} · {temp_display}</p>
 </div></section>'''
 
     return banner
@@ -687,7 +708,7 @@ def get_weather_style(city: str = None) -> dict:
     Returns:
         {
             "color_scheme": {"primary": str, "accent": str, "name": str},
-            "weather": {"type": str, "description": str, "temp": int},
+            "weather": {"type": str, "description": str, "temp": int, "temp_min": int, "temp_max": int},
             "weather_icon": str,
             "time_name": str,
         }
@@ -708,6 +729,8 @@ def get_weather_style(city: str = None) -> dict:
             "type": weather.get("condition", "cloudy"),
             "description": weather.get("description", "晴"),
             "temp": weather.get("temp", 22),
+            "temp_min": weather.get("temp_min", weather.get("temp", 22)),
+            "temp_max": weather.get("temp_max", weather.get("temp", 22)),
         },
         "weather_icon": weather.get("icon", "☀️"),
         "time_name": time_name,
@@ -719,7 +742,7 @@ def load_color_config() -> dict:
     configs = {}
     for condition in ("sunny", "cloudy", "rainy", "snowy", "foggy", "stormy"):
         for period in ("morning", "noon", "evening", "night"):
-            weather = {"condition": condition, "temp": 22, "description": WEATHER_NAMES.get(condition, condition), "icon": _get_weather_icon(condition)}
+            weather = {"condition": condition, "temp": 22, "temp_min": 18, "temp_max": 26, "description": WEATHER_NAMES.get(condition, condition), "icon": _get_weather_icon(condition)}
             hour_map = {"morning": 9, "noon": 13, "evening": 18, "night": 22}
             palette = generate_palette(weather, hour_map.get(period, 12))
             configs[f"{condition}-{period}"] = palette
@@ -729,7 +752,13 @@ def load_color_config() -> dict:
 if __name__ == "__main__":
     # 测试
     weather, palette = get_dynamic_palette("成都")
-    print(f"天气: {weather['icon']} {weather['description']} {weather['temp']}°C")
+    temp_min = weather.get("temp_min", weather.get("temp", 22))
+    temp_max = weather.get("temp_max", weather.get("temp", 22))
+    if temp_min != temp_max:
+        temp_display = f"{temp_min}°C ~ {temp_max}°C"
+    else:
+        temp_display = f"{weather['temp']}°C"
+    print(f"天气: {weather['icon']} {weather['description']} {temp_display}")
     print(f"配色: {palette['name']}")
     print(f"主色: {palette['primary']}")
     print(f"渐变: {palette['gradient']}")

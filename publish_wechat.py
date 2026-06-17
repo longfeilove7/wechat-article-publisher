@@ -2,6 +2,7 @@
 """Publish Markdown/URL articles to WeChat Official Account."""
 
 from __future__ import annotations
+import io
 
 import argparse
 from datetime import datetime
@@ -144,7 +145,13 @@ def decode_escaped_unicode(text: str) -> str:
     if not re.search(r"\\u[0-9a-fA-F]{4}", text):
         return text
     try:
-        return text.encode("utf-8").decode("unicode_escape")
+        # 只处理真正的Unicode转义序列，不处理正常的中文文本
+        # 使用re.sub逐个替换\\uXXXX为对应的Unicode字符
+        def replace_unicode_escape(match):
+            hex_str = match.group(1)
+            return chr(int(hex_str, 16))
+        
+        return re.sub(r"\\u([0-9a-fA-F]{4})", replace_unicode_escape, text)
     except Exception:
         return text
 
@@ -1494,6 +1501,31 @@ class WeChatClient:
             print(f"Warning: upload content image error: {e}", file=sys.stderr)
             return image_url  # Fallback to original URL
 
+    def _add_rounded_corners(self, image_bytes: bytes, radius: int = 20) -> bytes:
+        """给图片添加圆角"""
+        try:
+            from PIL import Image, ImageDraw
+            import io
+            
+            img = Image.open(io.BytesIO(image_bytes))
+            img = img.convert("RGBA")
+            
+            # 创建圆角掩码
+            mask = Image.new('L', img.size, 0)
+            draw = ImageDraw.Draw(mask)
+            draw.rounded_rectangle([(0, 0), img.size], radius=radius, fill=255)
+            
+            # 应用掩码
+            img.putalpha(mask)
+            
+            # 保存为PNG（保留透明通道）
+            output = io.BytesIO()
+            img.save(output, format='PNG')
+            return output.getvalue()
+        except Exception as e:
+            print(f"Warning: add rounded corners failed: {e}", file=sys.stderr)
+            return image_bytes
+
     def replace_content_images(self, token: str, html_content: str) -> str:
         """Replace all external image URLs in HTML with WeChat URLs."""
         soup = BeautifulSoup(html_content, "html.parser")
@@ -1509,13 +1541,16 @@ class WeChatClient:
                 local_path = src[7:]  # strip file://
                 try:
                     with open(local_path, "rb") as f:
-                        files = {"media": ("diagram.png", f, "image/png")}
-                        resp = requests.post(
-                            UPLOADIMG_URL,
-                            params={"access_token": token},
-                            files=files,
-                            timeout=self.timeout,
-                        )
+                        image_bytes = f.read()
+                    # 添加圆角
+                    image_bytes = self._add_rounded_corners(image_bytes, radius=20)
+                    files = {"media": ("diagram.png", io.BytesIO(image_bytes), "image/png")}
+                    resp = requests.post(
+                        UPLOADIMG_URL,
+                        params={"access_token": token},
+                        files=files,
+                        timeout=self.timeout,
+                    )
                     resp.raise_for_status()
                     data = resp.json()
                     if data.get("errcode", 0) == 0:

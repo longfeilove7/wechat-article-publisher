@@ -35,6 +35,15 @@ def generate_cover_html(title: str, subtitle: str, style: dict, use_svg_bg: bool
     
     weather_type = weather.get("type", "cloudy")
     
+    # 温度范围显示
+    temp = weather.get("temp", 22)
+    temp_min = weather.get("temp_min", temp)
+    temp_max = weather.get("temp_max", temp)
+    if temp_min != temp_max:
+        temp_display = f"{temp_min}°C ~ {temp_max}°C"
+    else:
+        temp_display = f"{temp}°C"
+    
     # 根据天气类型选择背景纹理
     if use_svg_bg:
         # 使用SVG背景（更丰富的视觉效果）
@@ -169,7 +178,7 @@ body {{
 <div class="corner corner-br"></div>
 <div class="weather-badge">
   <span style="font-size:20px;">{icon}</span>
-  <span>{weather.get("desc", "多云")} {weather.get("temp", "20")}°C · {time_name}</span>
+  <span>{weather.get("desc", "多云")} {temp_display} · {time_name}</span>
 </div>
 <div class="content">
   <div class="title">{title}</div>
