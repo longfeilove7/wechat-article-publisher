@@ -1,0 +1,7 @@
+{
+  "wechat": {
+    "app_id": "your_app_id_here",
+    "app_secret": "your_app_secret_here",
+    "author": "攀岩者"
+  }
+}
