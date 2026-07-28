@@ -1536,15 +1536,44 @@ class WeChatClient:
             # Skip already-uploaded WeChat images
             if "mmbiz.qpic.cn" in src:
                 continue
-            # Handle local file paths (file://)
+            # Handle local file paths (file:// or absolute paths)
+            local_path = None
             if src.startswith("file://"):
                 local_path = src[7:]  # strip file://
+            elif src.startswith("/") and os.path.exists(src):
+                local_path = src
+            if local_path:
                 try:
                     with open(local_path, "rb") as f:
                         image_bytes = f.read()
-                    # 添加圆角
-                    image_bytes = self._add_rounded_corners(image_bytes, radius=20)
-                    files = {"media": ("diagram.png", io.BytesIO(image_bytes), "image/png")}
+                    # Auto-compress: resize and convert to JPEG for large images
+                    from PIL import Image
+                    img_pil = Image.open(io.BytesIO(image_bytes))
+                    orig_size = len(image_bytes)
+                    # Resize if too large
+                    max_dim = 1200
+                    if img_pil.width > max_dim or img_pil.height > max_dim:
+                        img_pil.thumbnail((max_dim, max_dim), Image.LANCZOS)
+                    # Convert RGBA to RGB for JPEG
+                    if img_pil.mode in ("RGBA", "P"):
+                        bg = Image.new("RGB", img_pil.size, (255, 255, 255))
+                        if img_pil.mode == "P":
+                            img_pil = img_pil.convert("RGBA")
+                        bg.paste(img_pil, mask=img_pil.split()[-1] if img_pil.mode == "RGBA" else None)
+                        img_pil = bg
+                    # Save as JPEG with quality control
+                    buf = io.BytesIO()
+                    img_pil.save(buf, format="JPEG", quality=85, optimize=True)
+                    image_bytes = buf.getvalue()
+                    # If still > 2MB, reduce quality further
+                    if len(image_bytes) > 2 * 1024 * 1024:
+                        buf = io.BytesIO()
+                        img_pil.save(buf, format="JPEG", quality=60, optimize=True)
+                        image_bytes = buf.getvalue()
+                    mime = "image/jpeg"
+                    fname = os.path.basename(local_path).rsplit(".", 1)[0] + ".jpg"
+                    print(f"  Image {local_path}: {orig_size//1024}KB -> {len(image_bytes)//1024}KB ({mime})", file=sys.stderr)
+                    files = {"media": (fname, io.BytesIO(image_bytes), mime)}
                     resp = requests.post(
                         UPLOADIMG_URL,
                         params={"access_token": token},
@@ -1555,10 +1584,11 @@ class WeChatClient:
                     data = resp.json()
                     if data.get("errcode", 0) == 0:
                         img["src"] = data.get("url", src)
+                        print(f"  -> Uploaded OK: {data.get('url', '')[:60]}", file=sys.stderr)
                     else:
-                        print(f"Warning: upload local image failed: {data}", file=sys.stderr)
+                        print(f"  -> Upload FAILED: {data}", file=sys.stderr)
                 except Exception as e:
-                    print(f"Warning: upload local image error: {e}", file=sys.stderr)
+                    print(f"  -> Upload ERROR: {e}", file=sys.stderr)
                 continue
             # Upload and replace external URLs
             if src.startswith(("http://", "https://")):
