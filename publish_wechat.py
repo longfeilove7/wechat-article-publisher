@@ -369,7 +369,7 @@ def markdown_to_html(text: str) -> str:
         return text
     return markdown.markdown(
         text,
-        extensions=["extra", "tables", "nl2br", "codehilite"],
+        extensions=["extra", "tables", "nl2br", "fenced_code", "codehilite"],
         output_format="html",
     )
 
@@ -646,12 +646,85 @@ def _style_code_blocks(soup: BeautifulSoup, template: str) -> None:
                 "font-size:13px;line-height:1.8;color:#e0e0e0;"
                 "background:transparent;padding:0;"
             )
+            # Convert newlines to display:block spans for WeChat compatibility
+            # WeChat strips <br/> inside <code> tags
+            code_text = code.get_text()
+            if '\n' in code_text:
+                from bs4.element import NavigableString
+                code.clear()
+                for i, line in enumerate(code_text.split('\n')):
+                    span = soup.new_tag('span')
+                    span['style'] = 'display:block'
+                    span.string = line if line else '\u00a0'
+                    code.append(span)
     
-    # Process codehilite divs
+    # Replace code blocks with WeChat-compatible section structure
+    # WeChat strips <pre> and <code> tags, so we use <section> + <p>
     for code_block in soup.find_all("div", class_="codehilite"):
         pre = code_block.find("pre")
-        if pre:
-            _apply_code_style(code_block, pre)
+        if not pre:
+            continue
+        code = pre.find("code")
+        code_text = code.get_text() if code else pre.get_text()
+        if not code_text.strip():
+            continue
+
+        # Detect language
+        lang = ""
+        if code and code.get("class"):
+            for cls in code["class"]:
+                if cls.startswith("language-") or cls.startswith("lang-"):
+                    lang = cls.split("-", 1)[1]
+                    break
+                elif cls in lang_names:
+                    lang = cls
+                    break
+        display_lang = lang_names.get(lang.lower(), lang.upper() if lang else "")
+        if not display_lang:
+            lines = code_text.strip().split("\n")
+            first_lines = [l.strip() for l in lines[:5] if l.strip()]
+            if any(l.startswith(("$", "#", ">")) for l in first_lines):
+                display_lang = "Terminal"
+            elif any(l.startswith(("sudo", "curl", "wget", "apt", "yum", "dnf", "brew", "npm", "pip", "git", "wp ", "php ", "python")) for l in first_lines):
+                display_lang = "Bash"
+            elif any(l.startswith(("<!", "<html", "<div", "<section")) for l in first_lines):
+                display_lang = "HTML"
+            elif any(l.startswith(("{", "[")) or '":\'' in l for l in first_lines):
+                display_lang = "JSON"
+            else:
+                display_lang = "Code"
+
+        # Build section wrapper
+        section = soup.new_tag("section")
+        section["style"] = (
+            "margin:1.2em 0;border-radius:8px;overflow:hidden;"
+            "background:#1e1e1e;border:1px solid #333;"
+        )
+
+        # Header
+        header = soup.new_tag("p")
+        header["style"] = (
+            "margin:0;padding:8px 12px;background:#2d2d2d;"
+            "font-size:12px;color:#a0a0a0;"
+            "font-family:Menlo,Monaco,'Courier New',monospace;"
+        )
+        header.string = display_lang
+        section.append(header)
+
+        # Code lines - each line as a separate <p>
+        for line in code_text.strip().split("\n"):
+            p = soup.new_tag("p")
+            p["style"] = (
+                "margin:0;padding:2px 12px;"
+                "font-family:Menlo,Monaco,'Courier New','Source Code Pro',monospace;"
+                "font-size:13px;line-height:1.8;color:#e0e0e0;"
+                "background:#1e1e1e;white-space:pre-wrap;"
+            )
+            p.string = line if line else "\u00a0"
+            section.append(p)
+
+        # Replace the codehilite div with our section
+        code_block.replace_with(section)
     
     # Process standalone pre/code blocks (not inside codehilite)
     for pre in soup.find_all("pre"):
